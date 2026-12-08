@@ -31,6 +31,27 @@ def _run_cli(*args: str, cwd: Path | None = None) -> subprocess.CompletedProcess
     )
 
 
+def _write_inspect_inputs(root: Path) -> list[Path]:
+    from evalvcr.report import build_report
+
+    cassette = {
+        "schemaVersion": "evalvcr.cassette.v1",
+        "id": "inspect-cassette",
+        "name": "inspect-sample",
+        "createdAt": "2026-12-06T00:00:00.000Z",
+        "updatedAt": "2026-12-06T00:00:00.000Z",
+        "runtime": {"language": "python", "sdkVersion": "0.2.0"},
+        "scrubbing": {"enabled": True, "redactedCount": 0, "rulesApplied": []},
+        "interactions": [],
+    }
+    inputs = []
+    for name, data in (("cassette", cassette), ("report", build_report(suites=[]))):
+        path = root / f"{name}.json"
+        path.write_text(json.dumps(data), encoding="utf-8")
+        inputs.append(path)
+    return inputs
+
+
 class TestCLI(unittest.TestCase):
     def test_version_flag_matches_pyproject(self) -> None:
         pyproject = (Path(__file__).resolve().parents[1] / "pyproject.toml").read_text(encoding="utf-8")
@@ -50,6 +71,57 @@ class TestCLI(unittest.TestCase):
         self.assertEqual(proc.returncode, 2)
         self.assertIn("evalvcr:", proc.stderr)
         self.assertNotIn("Traceback", proc.stderr)
+
+    def test_inspect_writes_cassette_and_report_output_in_all_formats(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            formats = ((), ("--format", "pretty"), ("--format", "json"), ("--json",))
+            for source in _write_inspect_inputs(root):
+                original = source.read_bytes()
+                for index, flags in enumerate(formats):
+                    with self.subTest(source=source.stem, flags=flags):
+                        stdout = _run_cli("inspect", str(source), *flags)
+                        self.assertEqual(stdout.returncode, 0, msg=stdout.stderr)
+                        self.assertTrue(stdout.stdout)
+
+                        output = Path("nested") / source.stem / f"output-{index}.txt"
+                        proc = _run_cli(
+                            "inspect", str(source), *flags, "--output", str(output), cwd=root
+                        )
+                        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+                        self.assertEqual(proc.stdout, "")
+                        self.assertEqual(proc.stderr, "")
+                        rendered = (root / output).read_text(encoding="utf-8")
+                        self.assertEqual(rendered, stdout.stdout)
+                        if "json" in flags or "--json" in flags:
+                            self.assertEqual(json.loads(rendered), json.loads(original))
+                self.assertEqual(source.read_bytes(), original)
+
+            help_proc = _run_cli("inspect", "--help")
+            self.assertEqual(help_proc.returncode, 0, msg=help_proc.stderr)
+            self.assertIn("--output", help_proc.stdout)
+
+    def test_inspect_invalid_output_paths_exit_2_without_traceback(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            output_dir = root / "directory"
+            output_dir.mkdir()
+            parent_file = root / "not-a-directory"
+            parent_file.write_text("keep me", encoding="utf-8")
+            for source in _write_inspect_inputs(root):
+                original = source.read_bytes()
+                for flags in ((), ("--json",)):
+                    for output in (output_dir, parent_file / "output.txt"):
+                        with self.subTest(source=source.stem, flags=flags, output=output):
+                            proc = _run_cli(
+                                "inspect", str(source), *flags, "--output", str(output)
+                            )
+                            self.assertEqual(proc.returncode, 2)
+                            self.assertIn("evalvcr: Unable to write output file", proc.stderr)
+                            self.assertNotIn("Traceback", proc.stderr)
+                            self.assertEqual(proc.stdout, "")
+                self.assertEqual(source.read_bytes(), original)
+            self.assertEqual(parent_file.read_text(encoding="utf-8"), "keep me")
 
     def test_run_inspect_scrub_export_workflow(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

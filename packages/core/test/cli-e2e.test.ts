@@ -47,6 +47,9 @@ describe("cli e2e", () => {
     const help = runCliProc(["--help"]);
     expect(help.status).toBe(0);
     expect(help.stdout).toContain("evalvcr run");
+    expect(help.stdout).toContain(
+      "evalvcr inspect <file.json> [--format pretty|json] [--json] [--output <file>]"
+    );
 
     const missingInspect = runCliProc([
       "inspect",
@@ -216,6 +219,42 @@ defineEval("cli-fail", {
     const inspectCas = runCliProc(["inspect", cassetteFile]);
     expect(inspectCas.status).toBe(0);
     expect(inspectCas.stdout).toContain("Cassette: raw-test");
+
+    // Both inspect schemas support file output for every pretty/JSON spelling.
+    const formats = [[], ["--format", "pretty"], ["--format", "json"], ["--json"]];
+    const blockedParent = join(dir, "not-a-directory");
+    writeFileSync(blockedParent, "keep this file", "utf8");
+    for (const [name, input] of [["report", reportPath], ["cassette", cassetteFile]]) {
+      for (const [index, format] of formats.entries()) {
+        const reference = runCliProc(["inspect", input, ...format], dir);
+        expect(reference.status).toBe(0);
+        const relativeOutput = join("inspected", name, `${index}.txt`);
+        const inspected = runCliProc(
+          ["inspect", input, ...format, "--output", relativeOutput],
+          dir
+        );
+        expect(inspected.status).toBe(0);
+        expect(inspected.stderr).toBe("");
+        const saved = readFileSync(join(dir, relativeOutput), "utf8");
+        expect(saved.trimEnd()).toBe(reference.stdout.trimEnd());
+        expect(saved).not.toContain("\x1b[");
+        expect(inspected.stdout).toBe(reference.stdout);
+        if (format.includes("json") || format.includes("--json")) {
+          expect(JSON.parse(saved)).toEqual(JSON.parse(readFileSync(input, "utf8")));
+        }
+
+        for (const invalidOutput of [dir, join(blockedParent, "out.txt")]) {
+          const invalid = runCliProc([
+            "inspect", input, ...format, "--output", invalidOutput,
+          ]);
+          expect(invalid.status).toBe(2);
+          expect(invalid.stdout).toBe("");
+          expect(invalid.stderr).toContain("evalvcr:");
+          expect(invalid.stderr).not.toMatch(/\n\s+at /);
+        }
+      }
+    }
+    expect(readFileSync(blockedParent, "utf8")).toBe("keep this file");
 
     // migrate-evalite
     const legacyFile = join(dir, "legacy.eval.ts");

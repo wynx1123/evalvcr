@@ -70,7 +70,18 @@ Exposes `GET /`, `GET /api/health`, `GET /api/runs`, `GET /api/runs/:id`, `GET /
 Inspect an `evalvcr.cassette.v1` or `evalvcr.report.v1` JSON file.
 
 ```bash
-evalvcr inspect <file.json> [--format pretty|json] [--json]
+evalvcr inspect <file.json> [--format pretty|json] [--json] [--output <file>]
+```
+
+`--output` writes the selected format to a file for both cassettes and reports
+in the TypeScript and Python CLIs. Missing parent directories are created.
+Without `--output`, inspection prints to stdout; the TypeScript CLI also keeps
+printing to stdout when saving a file. An invalid output path exits `2` with a
+concise error on stderr and no stack trace.
+
+```bash
+evalvcr inspect .evalvcr/cassettes/example.evalvcr.json --json --output artifacts/cassette.json
+evalvcr inspect .evalvcr/report.json --format pretty --output artifacts/report.txt
 ```
 
 ## `evalvcr scrub`

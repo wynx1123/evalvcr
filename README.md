@@ -208,12 +208,16 @@ evalvcr init [dir] [--ci] [--force] [--format pretty|json] [--json]
 evalvcr diff <baseline.json> <actual.json> [--format pretty|json|markdown] [--json] [--ignore-response] [--output <file>]
 evalvcr migrate-evalite [dir] [--dry-run|--write] [--native] [--format json|--json]
 evalvcr serve [--host 127.0.0.1] [--port 4310] [--dir .evalvcr] [--cassette-dir <dir>]
-evalvcr inspect <file.json> [--format pretty|json] [--json]
+evalvcr inspect <file.json> [--format pretty|json] [--json] [--output <file>]
 evalvcr scrub <path...> [--write]
 evalvcr scrub <path...> --check [--format pretty|json] [--json]
 evalvcr export <report.json> --format <sarif|markdown|json> [--json] [--output <file>]
 evalvcr --version
 ```
+
+`inspect --output <file>` saves cassette or report inspection as pretty text or
+JSON in both CLIs, creating parent directories as needed. Invalid output paths
+exit `2` with a concise stderr message and no stack trace.
 
 Run via the official multi-arch (`linux/amd64`, `linux/arm64`) non-root container image on [Docker Hub](https://hub.docker.com/r/evalvcr/evalvcr) (also mirrored publicly on [GHCR](https://github.com/evalvcr/evalvcr/pkgs/container/evalvcr)):
 
